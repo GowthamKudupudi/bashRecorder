@@ -73,11 +73,13 @@ void start_new_task () {
    std::cout << "\n--- Starting New Task ---\n";
    std::cout << "Please enter a description for the new task: ";
    std::getline(std::cin, current_task.description);
-   std::cout << "Task: " << current_task.description << "\n";
-   save_harmony_format();
-   current_task.commands.clear();
-   current_task.thought.clear();
-   std::cout << "-------------------------\n";
+   if (current_task.description.length()) {
+      std::cout << "Task: " << current_task.description << "\n";
+      save_harmony_format();
+      current_task.commands.clear();
+      current_task.thought.clear();
+      std::cout << "-------------------------\n";
+   }
    std::cout << "think: ";
    std::getline(std::cin, current_task.thought);
 }
@@ -90,7 +92,7 @@ void log_command(const std::string& command, const std::string& output) {
          get_timestamp()
       });
 }
-FFJSON outJson("file://training_data.json");
+FFJSON outJson("file://bashRecord.json");
 void save_harmony_format() {
    std::ofstream outfile("training_data.jsonl", std::ios_base::app);
    if (!outfile.is_open()) {
@@ -179,9 +181,15 @@ int main() {
       outJson.init("[]");
    start_new_task(); // Start the first task
 
-   std::cout << "Persistent bash shell (type \'taskdone\' to save task and start new, \'exit\' to quit)\n";
+   std::cout << "Persistent bash shell (type \'done\' to save task and start new, \'exit\' to quit)\n";
+   size_t pos;
+   bool ml = false, done = false;
+   string full_cmd;
    while (true) {
-      std::cout << "bash> ";
+      if (!ml) {
+         cmd.clear();
+         std::cout << "bash> ";
+      }
       if (!std::getline(std::cin, cmd)) break;
 
       if (cmd == "done") {
@@ -198,34 +206,41 @@ int main() {
       }
 
       // Append marker echo to detect command completion
-      std::string full_cmd = cmd + "\necho " + marker + "\n";
-      write(to_bash[1], full_cmd.c_str(), full_cmd.size());
-
-      output.clear();
-      bool done = false;
-      while (!done) {
-         char ch;
-         ssize_t count = 0;
-         while ((ch = fgetc(bp)) != EOF) {
-            output.push_back(ch);
-            ++count;
-         }
-         if (count > 0) {
-            if (output.find(marker) != std::string::npos) {
-               done = true;
+      if (cmd.find("EOF")!=string::npos) {
+         ml=!ml;
+      }
+      full_cmd+=cmd+"\n";
+      if (!ml) {
+         full_cmd += "echo " + marker + "\n";
+         cout << full_cmd << endl;
+         write(to_bash[1], full_cmd.c_str(), full_cmd.size());
+         output.clear();
+         done=false;
+         while (!done) {
+            char ch;
+            ssize_t count = 0;
+            while ((ch = fgetc(bp)) != EOF) {
+               output+=ch;
+               ++count;
             }
-         } else {
-            usleep(1000); // Avoid busy loop
+            if (count > 0) {
+               if (output.find(marker) != std::string::npos) {
+                  done = true;
+               }
+            } else {
+               usleep(1000); // Avoid busy loop
+            }
          }
-      }
 
-      // Remove the marker from output
-      size_t pos = output.find(marker);
-      if (pos != std::string::npos) {
-         output.erase(pos);
+         // Remove the marker from output
+         pos = output.find(marker);
+         if (pos != std::string::npos) {
+            output.erase(pos);
+         }
+         cout << output;
+         log_command(full_cmd, output); // Log the command and its output
+         full_cmd.clear();
       }
-      std::cout << output;
-      log_command(cmd, output); // Log the command and its output
    }
 
    close(to_bash[1]);
